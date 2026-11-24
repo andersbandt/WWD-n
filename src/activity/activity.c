@@ -26,13 +26,16 @@ static const struct {
     activity_id_t id;
     const char   *name;
 } ACTIVITY_DEFS[] = {
-    { ACTIVITY_RUN,   "Running"     },
+    { ACTIVITY_EXERCISE, "Exercise" },
     { ACTIVITY_EAT,   "Eating"      },
     { ACTIVITY_WORK,  "Working"     },
     { ACTIVITY_TV,    "Watching TV" },
     { ACTIVITY_PHONE, "Phone"       },
     { ACTIVITY_CLEAN, "Cleaning"    },
     { ACTIVITY_DRIVE, "Driving"     },
+    { ACTIVITY_HOBBY, "Hobbies"     },
+    { ACTIVITY_COMPUTER, "Computer" },
+    { ACTIVITY_SOCIAL, "Social"     },
 };
 
 /* Row order is menu order, and it deliberately matches the enum: the ids are

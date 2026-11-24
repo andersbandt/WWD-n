@@ -53,6 +53,60 @@ LOG_MODULE_REGISTER(ui, LOG_LEVEL_INF);
 
 int ui_status = 0;
 ui_mode_t ui_mode = UI_MODE_CLOCK; // internal variable
+
+/* Set whenever the activity page must repaint in full: on entry, and after
+ * anything that wiped the panel under it (a USB dump overlay). Consumed by
+ * ui_refresh(). */
+static bool activity_page_dirty = true;
+
+/*
+ * Activity page edit mode. SELECT enters it; UP/DOWN then scroll the
+ * one-row selector left/right instead of moving between pages; SELECT
+ * commits the shown activity and leaves; BACK leaves without changing
+ * anything. Slot 0 is "None" (= stop), slot i is catalogue entry i-1, so
+ * stopping lives in the same carousel as starting.
+ */
+static bool   act_page_editing;
+static size_t act_page_slot;
+
+static size_t act_page_slots(void)
+{
+    return activity_count() + 1;
+}
+
+static activity_id_t act_page_slot_id(size_t slot)
+{
+    return (slot == 0) ? ACTIVITY_NONE : activity_id_at(slot - 1);
+}
+
+/* The slot of whatever is running now, so edit mode opens on it. */
+static size_t act_page_running_slot(void)
+{
+    if (!activity_is_active()) {
+        return 0;
+    }
+    for (size_t i = 0; i < activity_count(); i++) {
+        if (activity_id_at(i) == activity_current()) {
+            return i + 1;
+        }
+    }
+    return 0;
+}
+
+static void act_page_commit(void)
+{
+    activity_id_t id = act_page_slot_id(act_page_slot);
+
+    if (id == ACTIVITY_NONE) {
+        if (activity_is_active()) {
+            activity_stop();
+        }
+    } else {
+        /* No-op if it is already the running one (activity_start() does not
+         * restart a session), otherwise stops the old one first. */
+        activity_start(id);
+    }
+}
 // volatile uint32_t step_count; // defined in imu.h
 
 /* ui_refresh() (ui_refresh_thread, 1s tick) and handle_ui_input()
@@ -326,6 +380,15 @@ void ui_refresh() {
             updateMenuScreen(0); // passing in NULL for `action`
             break;
 
+        case UI_MODE_ACTIVITY_PAGE: {
+            activity_id_t shown = act_page_editing ? act_page_slot_id(act_page_slot)
+                                : activity_is_active() ? activity_current()
+                                : ACTIVITY_NONE;
+            display_out_activity_page(activity_page_dirty, act_page_editing, shown);
+            activity_page_dirty = false;
+            break;
+        }
+
         // System Settings UI Functions (Menu 0)
         case UI_MODE_PROMPT_TIME:
             system_prompt_for_time_UI_FUNC();
@@ -478,7 +541,8 @@ static bool sub_auto_off_user;   /* default off — see above */
  */
 static bool ui_mode_is_sub_screen(ui_mode_t mode)
 {
-    return (mode != UI_MODE_CLOCK) && (mode != UI_MODE_MENU);
+    return (mode != UI_MODE_CLOCK) && (mode != UI_MODE_MENU) &&
+           (mode != UI_MODE_ACTIVITY_PAGE);   /* a watch-face page, times out like the clock */
 }
 
 bool ui_sub_auto_off_active(void)
@@ -743,9 +807,54 @@ void handle_ui_input_latched(uint8_t forced_mask) {
         return;
     }
     else if (ui_mode == UI_MODE_CLOCK) {
-        // Any single button from the clock face opens the menu (the bottom-
-        // row home combo above already returned before reaching here).
+        /* Garmin-style pages: DOWN steps from the clock face to the page
+         * below it. Returns here rather than falling through, so the press
+         * is not also pushed into the leaf-screen button buffer. */
+        if (button_status == BUTTON_ACTION_DOWN) {
+            change_ui_mode(UI_MODE_ACTIVITY_PAGE);
+            k_mutex_unlock(&display_draw_mutex);
+            return;
+        }
+        // Any other single button from the clock face opens the menu (the
+        // bottom-row home combo above already returned before reaching here).
         change_ui_mode(UI_MODE_MENU);
+    }
+    else if (ui_mode == UI_MODE_ACTIVITY_PAGE) {
+        if (!act_page_editing) {
+            /* Page navigation. UP goes back up to the clock face; BACK does
+             * too, since this page was not opened from the menu and the
+             * generic leaf-screen BACK below ("return to the sub-menu list")
+             * would land somewhere unrelated. DOWN is reserved for the next
+             * page down, once there is one. */
+            if (button_status == BUTTON_ACTION_UP || button_status == BUTTON_ACTION_BACK) {
+                change_ui_mode(UI_MODE_CLOCK);
+            }
+            else if (button_status == BUTTON_ACTION_SELECT) {
+                act_page_editing = true;
+                act_page_slot = act_page_running_slot();
+                ui_refresh();
+            }
+        }
+        else {
+            size_t n = act_page_slots();
+
+            if (button_status == BUTTON_ACTION_UP) {          /* scroll left */
+                act_page_slot = (act_page_slot + n - 1) % n;
+            }
+            else if (button_status == BUTTON_ACTION_DOWN) {   /* scroll right */
+                act_page_slot = (act_page_slot + 1) % n;
+            }
+            else if (button_status == BUTTON_ACTION_SELECT) { /* commit */
+                act_page_commit();
+                act_page_editing = false;
+            }
+            else if (button_status == BUTTON_ACTION_BACK) {   /* cancel */
+                act_page_editing = false;
+            }
+            ui_refresh();
+        }
+        k_mutex_unlock(&display_draw_mutex);
+        return;
     }
     else if (button_status == BUTTON_ACTION_BACK && ui_mode != UI_MODE_PROMPT_TIME) {
         /* BACK from a running leaf screen (Pedometer, Temp Graph, Data
@@ -845,7 +954,11 @@ void change_ui_mode(ui_mode_t new_mode) {
      * wipe here — each already clears itself via its full_redraw path, which
      * now picks up whichever background is current. Only the menu did not,
      * which is why the clock face's badges used to show through behind it. */
-    if (ui_mode != UI_MODE_CLOCK) {
+    if (ui_mode == UI_MODE_ACTIVITY_PAGE) {
+        /* A watch-face page, not a menu screen: same ground as the clock. */
+        display_set_default_background();
+    }
+    else if (ui_mode != UI_MODE_CLOCK) {
         display_set_menu_background();
     }
     /* The clock case is handled by ui_enter_clock_face() below, which owns
@@ -864,6 +977,11 @@ void change_ui_mode(ui_mode_t new_mode) {
         clear_display();
         abs_position = 0;
         updateMainMenuScreen(0, 1);
+    }
+    else if (ui_mode == UI_MODE_ACTIVITY_PAGE) {
+        act_page_editing = false;   /* always arrive in page-navigation mode */
+        activity_page_dirty = true;
+        ui_refresh();   /* draw now, not on the next 1 Hz tick */
     }
 }
 
@@ -924,6 +1042,9 @@ void ui_show_dump_in_progress(bool active)
         draw_clock_title();
         display_clock_time_reset();  /* screen was just cleared — full redraw next time */
         ui_clock_mark_dirty(UI_CLOCK_DIRTY_ALL);
+    }
+    else if (dump_prev_mode == UI_MODE_ACTIVITY_PAGE) {
+        activity_page_dirty = true;
     }
     k_mutex_unlock(&display_draw_mutex);
 

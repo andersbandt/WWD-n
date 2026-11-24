@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>   /* size_t, for display_out_activity() */
+#include <activity/activity.h>   /* activity_id_t */
 
 
 /* My header files */
@@ -145,6 +146,19 @@ void display_out_soc_temp(float temp);
  *                     or cleared); otherwise only changed rows are touched
  */
 void display_out_activity(size_t cursor, bool full_redraw);
+
+/**
+ * display_out_activity_page: the page one DOWN below the clock face
+ * (UI_MODE_ACTIVITY_PAGE) — a one-row horizontal activity selector plus the
+ * running session's elapsed time. Diffs against what it last drew, so the
+ * 1 Hz tick only repaints the elapsed row.
+ *
+ * @param full_redraw wipe the panel and repaint everything (on entry, or
+ *                    whenever the screen was cleared behind its back)
+ * @param editing     edit mode: selector drawn highlighted with < > arrows
+ * @param shown       activity in the selector (ACTIVITY_NONE draws "None")
+ */
+void display_out_activity_page(bool full_redraw, bool editing, activity_id_t shown);
 
 
 /*

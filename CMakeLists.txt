@@ -78,6 +78,7 @@ target_sources(app PRIVATE
     src/util/cdc_debug.c
     src/util/series.c
     src/util/steps_day.c
+    src/util/build_date.c
 )
 
 add_subdirectory(src/display)
@@ -86,3 +87,17 @@ add_subdirectory(src/ui)
 add_subdirectory(src/hardware/ic/imu)
 add_subdirectory(src/ble)
 add_subdirectory(src/comm)
+
+# build_date.c reads __DATE__, which is frozen when its translation unit is
+# compiled, so an incremental build would otherwise keep shipping a stale date
+# as the date-setter's seed (see src/util/build_date.h). An always-run target
+# rewrites a stamp file declared as a BYPRODUCT — Ninja re-stats byproducts
+# after running the rule, so build_date.c (which OBJECT_DEPENDS on the stamp)
+# recompiles in the SAME build. A plain `touch build_date.c` does not work:
+# Ninja has already decided that file is up to date by the time it runs.
+set(BUILD_DATE_STAMP ${CMAKE_CURRENT_BINARY_DIR}/build_date.stamp)
+add_custom_target(build_date_stamp
+    COMMAND ${CMAKE_COMMAND} -E touch ${BUILD_DATE_STAMP}
+    BYPRODUCTS ${BUILD_DATE_STAMP})
+set_source_files_properties(src/util/build_date.c PROPERTIES OBJECT_DEPENDS ${BUILD_DATE_STAMP})
+add_dependencies(app build_date_stamp)

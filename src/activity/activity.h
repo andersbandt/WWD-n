@@ -38,13 +38,17 @@
 
 typedef enum {
     ACTIVITY_NONE  = 0,   /* not an activity — means "nothing running" */
-    ACTIVITY_RUN   = 1,
+    ACTIVITY_EXERCISE = 1,  /* was ACTIVITY_RUN / "Running" until 2026-11-23;
+                             * same id, so old dumps' runs decode as exercise */
     ACTIVITY_EAT   = 2,
     ACTIVITY_WORK  = 3,
     ACTIVITY_TV    = 4,
     ACTIVITY_PHONE = 5,
     ACTIVITY_CLEAN = 6,
     ACTIVITY_DRIVE = 7,
+    ACTIVITY_HOBBY = 8,
+    ACTIVITY_COMPUTER = 9,
+    ACTIVITY_SOCIAL = 10,
 
     /* APPEND ONLY — these values are written to flash and are hand-mirrored
      * by dump_decoder.py. Inserting or renumbering silently rewrites the

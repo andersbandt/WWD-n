@@ -54,6 +54,9 @@ typedef enum {
     // Activity modes (Menu 4)
     UI_MODE_ACTIVITY,                   // Activity session start/stop (see activity.h)
 
+    // Watch-face pages (DOWN from the clock face; not in the menu)
+    UI_MODE_ACTIVITY_PAGE,              // Current activity + elapsed time
+
     // Add more modes as needed for future UI functions
 } ui_mode_t;
 

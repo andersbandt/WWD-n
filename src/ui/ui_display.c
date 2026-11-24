@@ -176,6 +176,22 @@ void display_clock_time_reset(void)
     clock_time_initialized = false;
 }
 
+/* Value line of the time/date setter (system_prompt_for_time_UI_FUNC).
+ * FONT_XLARGE is the largest that fits: "MM/DD/YYYY" is 10 glyphs at
+ * fontSize/2 = 12 px each = 120 px of the 128 px panel. Was FONT_SMALL until
+ * 2026-11-23, which Anders found too small to read. Line 2 at 24 px lands at
+ * y 72..96, between the setter's top (y 30) and bottom (y 136) button hints. */
+#define SET_VALUE_LINE 2
+#define SET_VALUE_FONT FONT_XLARGE
+
+/* Centre a setter value string horizontally ("HH:MM:SS" is shorter than
+ * "MM/DD/YYYY", so each gets its own x). */
+static uint32_t set_value_x(const char *s)
+{
+    uint32_t w = (uint32_t)strlen(s) * ((uint32_t)SET_VALUE_FONT / 2);
+    return (w >= WIDTH) ? 0 : (WIDTH - w) / 2;
+}
+
 void display_out_time(Time time, time_invert_field_t invertField) {
     char time_str[15];
     sprintf(time_str, "%02d:%02d:%02d", time.hours, time.minutes, time.seconds);
@@ -231,17 +247,15 @@ void display_out_time(Time time, time_invert_field_t invertField) {
             break;
     }
 
-    printLineWithInversion(time_str, 2, 20, FONT_SMALL, invertStart, invertEnd);
+    printLineWithInversion(time_str, SET_VALUE_LINE, set_value_x(time_str), SET_VALUE_FONT,
+                           invertStart, invertEnd);
 }
 
 
 /* Date-setting screen. Deliberately mirrors the invert-branch of
- * display_out_time() above (same line, x and font) so the TIME and DATE
- * screens of system_prompt_for_time_UI_FUNC() line up with each other as the
- * user pages between them. */
-#define DATE_SET_LINE 2
-#define DATE_SET_X    20
-#define DATE_SET_FONT FONT_SMALL
+ * display_out_time() above (same line and font, see SET_VALUE_* above) so the
+ * TIME and DATE screens of system_prompt_for_time_UI_FUNC() line up with each
+ * other as the user pages between them. */
 
 void display_out_date(Date date, date_invert_field_t invertField) {
     char date_str[16];
@@ -271,7 +285,8 @@ void display_out_date(Date date, date_invert_field_t invertField) {
             break;
     }
 
-    printLineWithInversion(date_str, DATE_SET_LINE, DATE_SET_X, DATE_SET_FONT, invertStart, invertEnd);
+    printLineWithInversion(date_str, SET_VALUE_LINE, set_value_x(date_str), SET_VALUE_FONT,
+                           invertStart, invertEnd);
 }
 
 
@@ -414,6 +429,120 @@ void display_out_activity(size_t cursor, bool full_redraw)
         clearAndPrintLine(status, ACT_STATUS_ROW, ACT_X, ACT_FONT);
         strncpy(last_status, status, ACT_ROW_MAX - 1);
         last_status[ACT_ROW_MAX - 1] = '\0';
+    }
+}
+
+
+/*
+ * Activity page (UI_MODE_ACTIVITY_PAGE): the first Garmin-style "page" below
+ * the clock face. Answers "what am I tracking, and for how long" at a glance,
+ * and is where the activity gets changed (edit mode, driven from ui.c).
+ *
+ * The selector is ONE horizontal row ("< Running >") rather than the
+ * vertical list the Track Activity screen uses, so the page keeps most of
+ * the panel free for other content: everything below ACT_PAGE_FREE_Y is
+ * unclaimed.
+ *
+ * Centred text is done by padding with spaces inside a fixed box rather
+ * than by moving x: the box then always clears its whole span, so a short
+ * name replacing a long one ("Cleaning" -> "None") cannot leave the long
+ * one's edges behind.
+ */
+#define ACT_PAGE_TITLE_Y    6       /* LARGE: y 6..26 */
+#define ACT_PAGE_TITLE_FONT FONT_LARGE
+#define ACT_PAGE_SEL_Y      38      /* LARGE: y 38..58 */
+#define ACT_PAGE_SEL_FONT   FONT_LARGE
+#define ACT_PAGE_NAME_L     14      /* name box between the two arrows */
+#define ACT_PAGE_NAME_W     100     /* 10 glyphs at LARGE */
+#define ACT_PAGE_TIME_Y     68      /* XLARGE: y 68..92 */
+#define ACT_PAGE_TIME_FONT  FONT_XLARGE
+/* ACT_PAGE_FREE_Y 96: nothing below here yet. */
+
+static void act_page_centered(const char *text, uint32_t y, font_size_t font)
+{
+    char     buf[32];
+    uint32_t cap = (uint32_t)(WIDTH - 4) / ((uint32_t)font / 2);
+    uint32_t len = (uint32_t)strlen(text);
+    uint32_t pad = (len < cap) ? (cap - len) / 2 : 0;
+
+    snprintf(buf, sizeof(buf), "%*s%s", (int)pad, "", text);
+    printFieldLeftAligned(buf, y, 2, (uint32_t)(WIDTH - 6), font);
+}
+
+/* The selector row: name centred between the arrows; accent colour plus
+ * arrows while editing, plain foreground and no arrows otherwise. */
+static void act_page_selector(const char *name, bool editing)
+{
+    char        buf[32];
+    uint32_t    len  = (uint32_t)strlen(name);
+    font_size_t font = ACT_PAGE_SEL_FONT;
+    uint32_t    y    = ACT_PAGE_SEL_Y;
+
+    /* "Watching TV" is 11 glyphs = 110 px at LARGE, over the 100 px between
+     * the arrows, so long names drop to MEDIUM. Blank the row at LARGE
+     * height first, or the shorter box leaves old glyph rows behind. */
+    if (len * ((uint32_t)font / 2) > ACT_PAGE_NAME_W) {
+        printFieldLeftAligned("", ACT_PAGE_SEL_Y, ACT_PAGE_NAME_L, ACT_PAGE_NAME_W,
+                              ACT_PAGE_SEL_FONT);
+        font = FONT_MEDIUM;
+        y    = ACT_PAGE_SEL_Y + 2;
+    }
+
+    uint32_t cap = ACT_PAGE_NAME_W / ((uint32_t)font / 2);
+    uint32_t pad  = (len < cap) ? (cap - len) / 2 : 0;
+    uint32_t rpad = (len < cap) ? (cap - len - pad) : 0;
+
+    if (editing) {
+        /* printStatusField() right-aligns, so pad on the right to centre. */
+        snprintf(buf, sizeof(buf), "%s%*s", name, (int)rpad, "");
+        printStatusField(buf, y, ACT_PAGE_NAME_L + ACT_PAGE_NAME_W, ACT_PAGE_NAME_W,
+                         font, true);
+        printStatusField("<", ACT_PAGE_SEL_Y, 11, 8, ACT_PAGE_SEL_FONT, true);
+        printStatusField(">", ACT_PAGE_SEL_Y, (uint32_t)(WIDTH - 3), 8,
+                         ACT_PAGE_SEL_FONT, true);
+    } else {
+        snprintf(buf, sizeof(buf), "%*s%s", (int)pad, "", name);
+        printFieldLeftAligned(buf, y, ACT_PAGE_NAME_L, ACT_PAGE_NAME_W, font);
+        printFieldLeftAligned("", ACT_PAGE_SEL_Y, 3, 8, ACT_PAGE_SEL_FONT);
+        printFieldLeftAligned("", ACT_PAGE_SEL_Y, (uint32_t)(WIDTH - 11), 8,
+                              ACT_PAGE_SEL_FONT);
+    }
+}
+
+void display_out_activity_page(bool full_redraw, bool editing, activity_id_t shown)
+{
+    static int  last_shown = -1;
+    static int  last_editing = -1;
+    static char last_time[16];
+
+    if (full_redraw) {
+        clear_display();
+        act_page_centered("ACTIVITY", ACT_PAGE_TITLE_Y, ACT_PAGE_TITLE_FONT);
+        last_shown = -1;
+        last_editing = -1;
+        last_time[0] = '\0';
+    }
+
+    if ((int)shown != last_shown || (int)editing != last_editing) {
+        act_page_selector(shown == ACTIVITY_NONE ? "None" : activity_name(shown), editing);
+        last_shown = (int)shown;
+        last_editing = (int)editing;
+    }
+
+    /* Always the RUNNING session's time, even while the selector is parked on
+     * something else — scrolling is not a change until SELECT commits it. */
+    char time_str[16];
+
+    if (activity_is_active()) {
+        act_fmt_elapsed(time_str, sizeof(time_str), activity_elapsed_sec());
+    } else {
+        snprintf(time_str, sizeof(time_str), "--:--");
+    }
+
+    if (strcmp(time_str, last_time) != 0) {
+        act_page_centered(time_str, ACT_PAGE_TIME_Y, ACT_PAGE_TIME_FONT);
+        strncpy(last_time, time_str, sizeof(last_time) - 1);
+        last_time[sizeof(last_time) - 1] = '\0';
     }
 }
 

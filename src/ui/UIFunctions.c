@@ -39,6 +39,7 @@ LOG_MODULE_DECLARE(ui, LOG_LEVEL_INF);
 #include <power/low_power.h>
 #include <power/power.h>
 #include <util/steps_day.h>
+#include <util/build_date.h>
 
 /* UI and display */
 #include <display.h>
@@ -178,38 +179,44 @@ void reset_uifunc_params() {
  * shorter label, and each is banded so the hints do not flicker on the
  * redraw that every button press triggers.
  */
-#define SETTER_HINT_FONT     FONT_SMALL
-#define SETTER_HINT_TOP_Y    26    /* under the title, above the value */
-#define SETTER_HINT_BOT_Y    138   /* clears the value, 12 px of glyph fits in 160 */
-#define SETTER_HINT_W        50
+/* FONT_LARGE (10 px/glyph) since 2026-11-23, was FONT_SMALL. Widest pair on a
+ * row is "DOWN" (40 px) + "FIELD >" (70 px) = 110 of 128 px, so the left and
+ * right boxes get different widths rather than one shared one. */
+#define SETTER_HINT_FONT     FONT_LARGE
+#define SETTER_HINT_TOP_Y    30    /* under the XLARGE title (y 2..26), above the value (y 72) */
+#define SETTER_HINT_BOT_Y    136   /* below the value (ends y 96); box clear (+20+2) ends at row 158 of 160 */
+#define SETTER_HINT_LEFT_W   44
+#define SETTER_HINT_RIGHT_W  72
+#define SETTER_TITLE_FONT    FONT_XLARGE
+#define SETTER_TITLE_X       16    /* centres "SET TIME"/"SET DATE": (128 - 8*12) / 2 */
 
 static void draw_setter_hints(void)
 {
     /* SW1 top-left / SW4 bottom-left: the left column changes the value, the
      * same convention the brightness screen uses. */
-    printFieldLeftAligned("UP",   SETTER_HINT_TOP_Y, 2, SETTER_HINT_W, SETTER_HINT_FONT);
-    printFieldLeftAligned("DOWN", SETTER_HINT_BOT_Y, 2, SETTER_HINT_W, SETTER_HINT_FONT);
+    printFieldLeftAligned("UP",   SETTER_HINT_TOP_Y, 2, SETTER_HINT_LEFT_W, SETTER_HINT_FONT);
+    printFieldLeftAligned("DOWN", SETTER_HINT_BOT_Y, 2, SETTER_HINT_LEFT_W, SETTER_HINT_FONT);
 
     /* SW2 top-right: advance a screen, then finish. SW3 bottom-right: advance
      * a field within this screen. */
     printFieldRightAligned(set_screen == SET_SCREEN_TIME ? "DATE >" : "SAVE",
-                           SETTER_HINT_TOP_Y, WIDTH - 2, SETTER_HINT_W, SETTER_HINT_FONT);
+                           SETTER_HINT_TOP_Y, WIDTH - 2, SETTER_HINT_RIGHT_W, SETTER_HINT_FONT);
     printFieldRightAligned("FIELD >",
-                           SETTER_HINT_BOT_Y, WIDTH - 2, SETTER_HINT_W, SETTER_HINT_FONT);
+                           SETTER_HINT_BOT_Y, WIDTH - 2, SETTER_HINT_RIGHT_W, SETTER_HINT_FONT);
 }
 
 
 static void draw_time_set_screen(void)
 {
     if (set_screen == SET_SCREEN_TIME) {
-        clearAndPrintLine("SET TIME", 0, 12, FONT_LARGE);
+        clearAndPrintLine("SET TIME", 0, SETTER_TITLE_X, SETTER_TITLE_FONT);
         display_out_time(time_offset,
                          position == 0 ? TIME_INVERT_HOURS :
                          position == 1 ? TIME_INVERT_MINUTES :
                                          TIME_INVERT_SECONDS);
     }
     else {
-        clearAndPrintLine("SET DATE", 0, 12, FONT_LARGE);
+        clearAndPrintLine("SET DATE", 0, SETTER_TITLE_X, SETTER_TITLE_FONT);
         display_out_date(date_offset,
                          position == 0 ? DATE_INVERT_MONTH :
                          position == 1 ? DATE_INVERT_DAY :
@@ -260,6 +267,14 @@ static void adjust_selected_field(direction_t dir)
 void system_prompt_for_time_UI_FUNC() {
     if (first_ui_time) {
         date_offset = get_date();          // seed from the real (RTC-backed) date, not zeroed
+        /* A flat battery takes the RV-3028 down with it, and it comes back at
+         * its 2000-01-01 reset default — which made the setter open on 2000
+         * and cost 26 presses of UP just to reach the right year. Seed from
+         * the firmware's build date instead: right year, usually right month.
+         * Seed only — nothing is written to the RTC until the user commits. */
+        if (!rv3028_time_is_set()) {
+            date_offset = build_date();
+        }
         time_offset = get_current_time();  // seed from the real (RTC-backed) time, not zeroed
         set_screen = SET_SCREEN_TIME;
         position = 0;
