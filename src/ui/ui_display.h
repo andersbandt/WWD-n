@@ -160,6 +160,19 @@ void display_out_activity(size_t cursor, bool full_redraw);
  */
 void display_out_activity_page(bool full_redraw, bool editing, activity_id_t shown);
 
+/**
+ * display_out_clock_activity: the running activity on the clock face — its
+ * name (accent colour) with the elapsed time underneath, in the empty band
+ * between the big time and the wear/BT badges. Both lines are blank when
+ * nothing is running.
+ *
+ * Cheap to call on every refresh: it reads activity state itself and only
+ * touches the panel when the drawn text would change.
+ *
+ * @param force true after the screen was cleared, to repaint regardless
+ */
+void display_out_clock_activity(bool force);
+
 
 /*
  * display_out_ble_indicator: "BT" badge on the clock face, accent when the

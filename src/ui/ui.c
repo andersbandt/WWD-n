@@ -374,6 +374,13 @@ void ui_refresh() {
                 draw_clock_title();
                 ui_clock_clear_dirty(UI_CLOCK_DIRTY_DATE);
             }
+
+            /* Every refresh, not behind a dirty flag: the elapsed time ticks
+             * at 1 Hz and the function diffs against what it last drew. The
+             * flag only forces a repaint after the screen was wiped — it is
+             * part of UI_CLOCK_DIRTY_ALL, which every clock-face entry sets. */
+            display_out_clock_activity(ui_clock_is_dirty(UI_CLOCK_DIRTY_ACTIVITY));
+            ui_clock_clear_dirty(UI_CLOCK_DIRTY_ACTIVITY);
             break;
 
         case UI_MODE_MENU:

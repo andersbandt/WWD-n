@@ -547,6 +547,81 @@ void display_out_activity_page(bool full_redraw, bool editing, activity_id_t sho
 }
 
 
+/* ---- Clock-face activity block ------------------------------------------
+ *
+ * Two centred lines in the band between the big time (y 46..74) and the
+ * wear badge (padded box starts y 108, but only from x 108 rightwards):
+ *
+ *   name     MEDIUM, y 78..94, box x 0..124 (accent: "something is running")
+ *   elapsed  MEDIUM, y 98..114, box x 30..98
+ *
+ * Two lines, not one, because the longest name ("Watching TV", 11 glyphs =
+ * 88 px) plus "1:23:45" (56 px) is 144 px at MEDIUM — over the 128 px panel,
+ * and drawText() clips silently. The elapsed box is kept NARROW on purpose:
+ * its rows (96..116) overlap the wear badge's (108..124), and each field
+ * clears its own box before drawing, so a full-width box here would erase the
+ * left edge of the wear glyph every second.
+ *
+ * Padded boxes: name 76..96, elapsed 96..116 — they meet at row 96 but both
+ * are padding there, so neither clears the other's glyphs. */
+#define CLOCK_ACT_NAME_Y     78
+#define CLOCK_ACT_NAME_RIGHT (WIDTH - 4)
+#define CLOCK_ACT_NAME_W     120             /* 15 glyphs at MEDIUM */
+#define CLOCK_ACT_TIME_Y     98
+#define CLOCK_ACT_TIME_LEFT  32
+#define CLOCK_ACT_TIME_W     64              /* 8 glyphs at MEDIUM */
+#define CLOCK_ACT_FONT       FONT_MEDIUM
+
+void display_out_clock_activity(bool force)
+{
+    static int  last_id = -1;
+    static char last_time[16];
+
+    if (force) {
+        last_id = -1;
+        last_time[0] = '\x01';   /* never matches a real string: forces a redraw */
+        last_time[1] = '\0';
+    }
+
+    activity_id_t id = activity_is_active() ? activity_current() : ACTIVITY_NONE;
+    char time_str[16] = "";
+
+    if (id != ACTIVITY_NONE) {
+        act_fmt_elapsed(time_str, sizeof(time_str), activity_elapsed_sec());
+    }
+
+    const uint32_t cw = (uint32_t)CLOCK_ACT_FONT / 2;
+
+    if ((int)id != last_id) {
+        char buf[24] = "";
+
+        if (id != ACTIVITY_NONE) {
+            /* printStatusField() right-aligns, so centre by right-padding. */
+            const char *name = activity_name(id);
+            uint32_t cap  = CLOCK_ACT_NAME_W / cw;
+            uint32_t len  = (uint32_t)strlen(name);
+            uint32_t rpad = (len < cap) ? (cap - len) - (cap - len) / 2 : 0;
+            snprintf(buf, sizeof(buf), "%s%*s", name, (int)rpad, "");
+        }
+        printStatusField(buf, CLOCK_ACT_NAME_Y, CLOCK_ACT_NAME_RIGHT,
+                         CLOCK_ACT_NAME_W, CLOCK_ACT_FONT, true);
+        last_id = (int)id;
+    }
+
+    if (strcmp(time_str, last_time) != 0) {
+        char buf[24];
+        uint32_t cap = CLOCK_ACT_TIME_W / cw;
+        uint32_t len = (uint32_t)strlen(time_str);
+        uint32_t pad = (len < cap) ? (cap - len) / 2 : 0;
+        snprintf(buf, sizeof(buf), "%*s%s", (int)pad, "", time_str);
+        printFieldLeftAligned(buf, CLOCK_ACT_TIME_Y, CLOCK_ACT_TIME_LEFT,
+                              CLOCK_ACT_TIME_W, CLOCK_ACT_FONT);
+        strncpy(last_time, time_str, sizeof(last_time) - 1);
+        last_time[sizeof(last_time) - 1] = '\0';
+    }
+}
+
+
 void display_out_ble_indicator(int on) {
     /* Same accent/dim convention as LP and CX: the label is constant and the
      * STATE is carried by colour, so the badge never changes width and cannot

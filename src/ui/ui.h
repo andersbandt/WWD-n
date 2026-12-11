@@ -93,6 +93,7 @@ typedef struct {
 #define UI_CLOCK_DIRTY_SOC_TEMP     (1 << 7)   /* nRF52833 die temperature badge */
 #define UI_CLOCK_DIRTY_BLE          (1 << 8)   /* Bluetooth status badge */
 #define UI_CLOCK_DIRTY_WEAR         (1 << 9)   /* wear (on-wrist) badge */
+#define UI_CLOCK_DIRTY_ACTIVITY     (1 << 10)  /* activity block: force a full repaint */
 #define UI_CLOCK_DIRTY_ALL          0xFFFFFFFF
 
 
